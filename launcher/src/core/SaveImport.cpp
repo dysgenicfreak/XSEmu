@@ -218,7 +218,11 @@ std::optional<SaveImport::Source> SaveImport::read(const QString& path, const Sa
         return std::nullopt;
     SaveImport::Source source;
     source.snapshots = std::move(*snapshots);
-    if (!storagePart.isEmpty())
+    if (!storagePart.isEmpty()) {
+        const QString expected = stage->filePath(u"storage"_s);
+        if (storagePart != expected && !QDir().rename(storagePart, expected))
+            return reject(error, u"Could not stage the storage part from the save ZIP."_s);
         source.storage = std::move(stage);
+    }
     return source;
 }

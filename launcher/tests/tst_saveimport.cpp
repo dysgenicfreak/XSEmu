@@ -58,6 +58,30 @@ QByteArray manifest()
     return out;
 }
 
+QByteArray wrappedVictoryStorage() { return QByteArrayLiteral("<settings><keep>1</keep></settings>"); }
+
+QByteArray wrappedVictoryExport()
+{
+    return QByteArray::fromBase64(
+        "UEsDBBQAAAAIAApshV3LnGMbPAAAAEgAAABnAAAAd3JhcHBlZC9zYXZlcy8wMDA5MDAwMDAwMDAwMDAxLzAwMDAwMDAwLTAw"
+        "MDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMS9QbGF5ZXJ+MzMzZGM1NmRkZmZkOGVhMC92MS9tYW5pZmVzdGNjYGAIyEmsTC0S"
+        "AbLcMpNLMvPzEnMUkjNSk7ML8jPzSgSA4sGJZakK7om5qQoeqYkpqUV8KGIuiSWJAFBLAwQUAAAACAAKbIVdQITejwcAAAAF"
+        "AAAAYAAAAHdyYXBwZWQvc2F2ZXMvMDAwOTAwMDAwMDAwMDAwMS8wMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAw"
+        "MDEvUGxheWVyfjMzM2RjNTZkZGZmZDhlYTAvdjEvMPvPuO/9fwBQSwMEFAAAAAgACmyFXbeHaGgGAAAABAAAAGAAAAB3cmFw"
+        "cGVkL3NhdmVzLzAwMDkwMDAwMDAwMDAwMDEvMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAxL1BsYXllcn4z"
+        "MzNkYzU2ZGRmZmQ4ZWEwL3YxLzFjqG/4DwBQSwMEFAAAAAgACmyFXYO+86waAAAAIwAAABwAAAB3cmFwcGVkL3N0b3JhZ2Uv"
+        "c2V0dGluZ3MueG1ssylOLSnJzEsvtrPJTk0tsDO00QfTNvpwCQBQSwMEFAAAAAgACmyFXUO/pqMEAAAAAgAAABUAAAB3cmFw"
+        "cGVkL2dhbWVpbmZvLmpzb26rrgUAUEsBAhQDFAAAAAgACmyFXcucYxs8AAAASAAAAGcAAAAAAAAAAAAAAIABAAAAAHdyYXBw"
+        "ZWQvc2F2ZXMvMDAwOTAwMDAwMDAwMDAwMS8wMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEvUGxheWVyfjMz"
+        "M2RjNTZkZGZmZDhlYTAvdjEvbWFuaWZlc3RQSwECFAMUAAAACAAKbIVdQITejwcAAAAFAAAAYAAAAAAAAAAAAAAAgAHBAAAA"
+        "d3JhcHBlZC9zYXZlcy8wMDA5MDAwMDAwMDAwMDAxLzAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMS9QbGF5"
+        "ZXJ+MzMzZGM1NmRkZmZkOGVhMC92MS8wUEsBAhQDFAAAAAgACmyFXbeHaGgGAAAABAAAAGAAAAAAAAAAAAAAAIABRgEAAHdy"
+        "YXBwZWQvc2F2ZXMvMDAwOTAwMDAwMDAwMDAwMS8wMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEvUGxheWVy"
+        "fjMzM2RjNTZkZGZmZDhlYTAvdjEvMVBLAQIUAxQAAAAIAApshV2DvvOsGgAAACMAAAAcAAAAAAAAAAAAAACAAcoBAAB3cmFw"
+        "cGVkL3N0b3JhZ2Uvc2V0dGluZ3MueG1sUEsBAhQDFAAAAAgACmyFXUO/pqMEAAAAAgAAABUAAAAAAAAAAAAAAIABHgIAAHdy"
+        "YXBwZWQvZ2FtZWluZm8uanNvblBLBQYAAAAABQAFAD4CAABVAgAAAAA=");
+}
+
 QByteArray deflatedVictoryExport()
 {
     return QByteArray::fromBase64(
@@ -91,6 +115,7 @@ private slots:
     void doesNotFallBackFromInvalidShareMetadata();
     void rejectsAmbiguousAndUnrecognizedFolders();
     void carriesStorageIntoVictoryTarget();
+    void carriesWrappedZipStorageIntoVictoryTarget();
     void keepsExistingStorage();
     void replacesEmptyStorage();
 };
@@ -279,6 +304,33 @@ void TestSaveImport::carriesStorageIntoVictoryTarget()
     QVERIFY(actual.open(QIODevice::ReadOnly));
     QCOMPARE(actual.readAll(), expected.readAll());
     QVERIFY(!QFileInfo::exists(storage + u"/gameinfo.json"_s));
+    const auto slot = SaveStore::read(target.root, *target.format, kPlayer, &error);
+    QVERIFY2(slot, qPrintable(error));
+    QCOMPARE(slot->blobs.value(kHeader), kHeaderBytes);
+    QCOMPARE(slot->blobs.value(kPayload), kPayloadBytes);
+}
+
+void TestSaveImport::carriesWrappedZipStorageIntoVictoryTarget()
+{
+    QTemporaryDir work;
+    QVERIFY(work.isValid());
+    const QString archive = work.filePath(u"wrapped-export.zip"_s);
+    QVERIFY(put(archive, wrappedVictoryExport()));
+    QString error;
+    const auto imported = SaveImport::read(archive, {}, &error);
+    QVERIFY2(imported, qPrintable(error));
+    QCOMPARE(imported->snapshots.size(), 1);
+    QVERIFY(imported->storage);
+    const SaveTransfer::Target target{u"victory-nvidia"_s,
+        work.filePath(u"runner/data/1A2B3C4D/saves/0009000000000001/00000000-0000-0000-0000-00001a2b3c4d"_s),
+        SaveStore::Format::Victory};
+    QVERIFY2(SaveTransfer::install(target, imported->snapshots.first(), work.filePath(u"launcher"_s), {}, &error),
+             qPrintable(error));
+    QVERIFY2(SaveTransfer::installStorage(target, imported->storage->filePath(u"storage"_s), &error), qPrintable(error));
+    QFile actual(work.filePath(u"runner/data/1A2B3C4D/storage/settings.xml"_s));
+    QVERIFY(actual.open(QIODevice::ReadOnly));
+    QCOMPARE(actual.readAll(), wrappedVictoryStorage());
+    QVERIFY(!QFileInfo::exists(work.filePath(u"runner/data/1A2B3C4D/storage/gameinfo.json"_s)));
     const auto slot = SaveStore::read(target.root, *target.format, kPlayer, &error);
     QVERIFY2(slot, qPrintable(error));
     QCOMPARE(slot->blobs.value(kHeader), kHeaderBytes);
